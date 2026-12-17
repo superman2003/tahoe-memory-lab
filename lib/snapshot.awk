@@ -52,5 +52,15 @@ END {
         exit 3
     }
     if(!pressure)pressure="UNKNOWN"
-    print num,secs,sprintf("%.0f",ram/1048576),pressure,fmt(swapped),page_mib("Pages wired down"),page_mib("Pages occupied by compressor"),page_mib("File-backed pages"),counter("Swapins"),counter("Swapouts"),counter("Pageouts"),fmt(ws),fmt(cpu),pagesize
+    # Anonymous pages approximate internal VM usage. The remaining columns are reported separately.
+    used="NA"; app="NA"
+    if(("Anonymous pages" in pages)&&("Pages purgeable" in pages)){
+        appPages=pages["Anonymous pages"]-pages["Pages purgeable"]
+        workPages=appPages+pages["Pages wired down"]+pages["Pages occupied by compressor"]
+        if(appPages>=0 && workPages*pagesize<=ram+0){
+            app=sprintf("%.2f",appPages*pagesize/1048576)
+            used=sprintf("%.2f",workPages*pagesize/1048576)
+        }
+    }
+    print num,secs,sprintf("%.0f",ram/1048576),pressure,fmt(swapped),page_mib("Pages wired down"),page_mib("Pages occupied by compressor"),page_mib("File-backed pages"),counter("Swapins"),counter("Swapouts"),counter("Pageouts"),fmt(ws),fmt(cpu),pagesize,used,app
 }

@@ -8,6 +8,11 @@ umask 077
 HERE="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd)" || exit 1
 LIB="$HERE/lib"
 mode=menu
+stable=yes
+first_protected=""
+requested_notice=no
+hidden_apps=""
+win=""
 interval=5
 samples=13
 save=no
@@ -16,6 +21,8 @@ usage(){
     cat <<'HELP'
 Tahoe Memory Lab
   /bin/bash start.command                   交互菜单
+  /bin/bash start.command --lean            轻量运行，保留三款常驻应用，结果对照 40%
+  /bin/bash start.command --undo            撤销由本工具更改的用户偏好
   /bin/bash start.command --once            单次只读检查
   /bin/bash start.command --watch           持续采样，默认 13 次，每 5 秒一次
   /bin/bash start.command --focus           逐项确认退出应用，然后复测
@@ -27,7 +34,7 @@ HELP
 fail(){ printf '停止：%s\n' "$1" >&2; exit 2; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --once|--watch|--focus|--compare)
+        --once|--watch|--focus|--compare|--lean|--undo)
             [ "$mode" = menu ] || fail '一次只能选择一种模式。'
             mode=$(printf '%s' "$1" | cut -c3-) ;;
         --save) save=yes ;;
@@ -49,12 +56,12 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$(uname -s)" = Darwin ] || fail '请在 macOS 中运行。Windows 和 Linux 仅运行解析器测试。'
 [ "$(id -u)" != 0 ] || fail '请用已登录的普通用户运行，不要使用 sudo。'
-for f in snapshot.awk processes.awk summary.awk compare.awk trends.awk apps.js; do
+for f in snapshot.awk processes.awk summary.awk compare.awk trends.awk apps.js settings.sh lean.sh target.awk; do
     [ -r "$LIB/$f" ] || fail '找不到同目录内的 lib 文件，请解压完整发行包。'
 done
 banner(){
     printf '\n%s\n' 'Tahoe Memory Lab  |  内存压力与卡顿排查'
-    printf '%s\n' '无需管理员权限。默认不保存，不上传。只在减负模式中逐个确认退出应用。'
+    printf '%s\n' '无需管理员权限。默认不保存、不上传。微信、QQ 和 ChatGPT 不在退出列表内。'
 }
 interact(){ [ -t 0 ] && [ -t 1 ] || fail '此模式需要本机交互终端。'; }
 yes(){
@@ -64,9 +71,11 @@ yes(){
     case "$ans" in y|Y|yes|YES) return 0;; *) return 1;; esac
 }
 banner
+. "$LIB/settings.sh"
+. "$LIB/lean.sh"
 if [ "$mode" = menu ];then
     interact
-    printf '%s\n' '1   观察约一分钟（建议在卡顿时选）' '2   选择应用减负并对比' '3   比较两种工作状态' '4   快速看一眼' '5   观察约五分钟并把脱敏报告存到桌面' '0   退出'
+    printf '%s\n' '1   观察约一分钟（建议在卡顿时选）' '2   选择应用减负并对比' '3   比较两种工作状态' '4   快速看一眼' '5   观察约五分钟并把脱敏报告存到桌面' '6   轻量运行，保留微信、QQ、ChatGPT，目标低于 40%' '7   撤销轻量模式更改的偏好' '0   退出'
     printf '选择 [1] '
     IFS= read -r ans || exit 0
     case "$ans" in
@@ -75,20 +84,26 @@ if [ "$mode" = menu ];then
         3) mode=compare;samples=7;interval=5;;
         4) mode=once;;
         5) mode=watch;samples=31;interval=10;save=yes;;
+        6) mode=lean;samples=7;interval=5;;
+        7) mode=undo;;
         0) exit 0;;
         *) fail '选项无效。';;
     esac
-    if [ "$save" = no ] && yes '把本次报告存到桌面？'; then save=yes;fi
+    if [ "$mode" != undo ] && [ "$save" = no ] && yes '把本次报告存到桌面？'; then save=yes;fi
 fi
 case "$mode" in
     once) samples=1 ;;
-    focus|compare) interact ;;
+    focus|compare|lean) interact ;;
+    undo) interact; tuning undo; exit $? ;;
 esac
+if [ -f "$HERE/private/windows-mib" ] && [ ! -L "$HERE/private/windows-mib" ];then
+    win=$(awk 'NR==1 && $1~/^[0-9]+$/ && $2~/^[0-9]+$/ && $1>0 && $1<=$2 && $2<16777216 {print $1}' "$HERE/private/windows-mib")
+fi
 work=$(mktemp -d -t TahoeMemoryLab) || fail '无法创建临时工作目录。'
 [ -d "$work" ] && [ -n "$work" ] || fail '无可用工作目录。'
 cleanup(){
     local part
-    for part in A.tsv B.tsv last.tsv processes.tsv summary.txt current.txt; do
+    for part in A.tsv B.tsv last.tsv processes.tsv summary.txt current.txt state.pid; do
         rm -f -- "$work/$part"
     done
     rmdir "$work" 2>/dev/null || :
@@ -103,10 +118,15 @@ take(){
     ram=$(sysctl -n hw.memsize 2>/dev/null) || return 1
     pressure=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null) || pressure=unknown
     swap=$(sysctl -n vm.swapusage 2>/dev/null) || swap=
+    : >"$work/state.pid"
     if ! ps -Aww -o pid=,uid=,rss=,pcpu=,comm= 2>/dev/null |
-        awk -v me="$me" -f "$LIB/processes.awk" | sort -t $'\t' -k2,2nr >"$work/last.tsv";then
+        awk -v state="$work/state.pid" -v me="$me" -f "$LIB/processes.awk" | sort -t $'\t' -k2,2nr >"$work/last.tsv";then
         : >"$work/last.tsv"
     fi
+    local ids
+    ids=$(cat "$work/state.pid")
+    if [[ ! "$ids" =~ ^[1-9][0-9]*[[:space:]][1-9][0-9]*[[:space:]][1-9][0-9]*$ ]];then stable=no;fi
+    if [ -z "$first_protected" ];then first_protected=$ids;elif [ "$ids" != "$first_protected" ];then stable=no;fi
     awk -v s="$tag" -v i="$i" '{print s "\t" i "\t" $0}' "$work/last.tsv" >>"$work/processes.tsv" || return 1
     {
         printf 'ram:%s\npressure:%s\nswap:%s\n' "$ram" "$pressure" "$swap"
@@ -116,7 +136,7 @@ take(){
 }
 capture(){
     local tag="$1" i=1 t0="$SECONDS" file="$work/$1.tsv" elapsed
-    printf 'sample\tseconds\tram_mib\tpressure\tswap_used_mib\twired_mib\tcompressor_mib\tfile_backed_mib\tswapins\tswapouts\tpageouts\twindowserver_rss_mib\twindowserver_cpu_pct\tpage_bytes\n' >"$file"
+    printf 'sample\tseconds\tram_mib\tpressure\tswap_used_mib\twired_mib\tcompressor_mib\tfile_backed_mib\tswapins\tswapouts\tpageouts\twindowserver_rss_mib\twindowserver_cpu_pct\tpage_bytes\tused_est_mib\tapp_est_mib\n' >"$file"
     printf '\n%s 段    %d 次，间隔 %d 秒\n' "$tag" "$samples" "$interval"
     while [ "$i" -le "$samples" ];do
         elapsed=$((SECONDS-t0))
@@ -127,7 +147,7 @@ capture(){
         if [ "$i" -le "$samples" ];then sleep "$interval"; fi
     done
     printf '\n%s 段\n' "$tag" >>"$work/summary.txt"
-    awk -f "$LIB/summary.awk" "$file" | tee -a "$work/summary.txt" || fail '采样缺失，不能生成摘要。'
+    awk -v win="$win" -f "$LIB/summary.awk" "$file" | tee -a "$work/summary.txt" || fail '采样缺失，不能生成摘要。'
     if [ -s "$work/last.tsv" ];then
         {
             printf '\n%-19s  %s   %s   %s\n' '最后一次的分类' 'RSS MiB' '进程数' 'CPU %'
@@ -145,8 +165,6 @@ app_label(){
         com.google.Chrome) printf 'Chrome';;
         com.microsoft.edgemac) printf 'Edge';;
         org.mozilla.firefox) printf 'Firefox';;
-        com.tencent.xinWeChat) printf '微信';;
-        com.tencent.qq) printf 'QQ';;
         com.tinyspeck.slackmacgap) printf 'Slack';;
         com.hnc.Discord) printf 'Discord';;
         com.spotify.client) printf 'Spotify';;
@@ -191,15 +209,24 @@ save_report(){
     printf '\n已保存到桌面的 %s 目录。报告可能反映使用了哪些应用类别，请先查看再分享。\n' "$(basename "$dst")"
 }
 capture A
-if [ "$mode" = focus ] || [ "$mode" = compare ];then
-    if [ "$mode" = focus ];then relieve
+if [ "$mode" = focus ] || [ "$mode" = compare ] || [ "$mode" = lean ];then
+    if [ "$mode" = lean ];then
+        if ! tune_lean;then printf "%s\n" "未改动。";save_report;exit $?;fi
+    elif [ "$mode" = focus ];then relieve
     else
         printf '\n%s\n' '现在只改变一项条件。例如将动态壁纸换成静态图片、关闭一个重负载应用，或只减少一个窗口。'
     fi
-    printf '%s' '条件稳定后按回车，继续 B 段。'
-    IFS= read -r ans || { save_report;exit 0; }
+    if [ "$mode" != lean ];then
+        printf '%s' '条件稳定后按回车，继续 B 段。'
+        IFS= read -r ans || { save_report;exit 0; }
+    fi
     capture B
-    awk -f "$LIB/compare.awk" "$work/A.tsv" "$work/B.tsv" | tee -a "$work/summary.txt" || fail '对照失败。'
+    awk -v win="$win" -f "$LIB/compare.awk" "$work/A.tsv" "$work/B.tsv" | tee -a "$work/summary.txt" || fail '对照失败。'
+    if [ "$mode" = lean ];then
+        awk -v stable="$stable" -f "$LIB/target.awk" "$work/B.tsv" | tee -a "$work/summary.txt" || exit 3
+        show_again
+        printf '%s\n' '要恢复原来的偏好，重新运行并选择 7。'
+    fi
 fi
 save_report || exit 4
 if [ -n "$selected" ];then

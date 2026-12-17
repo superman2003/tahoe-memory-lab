@@ -21,4 +21,12 @@ Look at pressure and swap-out activity over time. Used swap space can remain hig
 
 The [reference build](hardware.md) uses a B760M board, i5-12600KF, 32 GiB DDR4, RTX 5060 and macOS 26.7.4 (25G429). The scripts are independent of that hardware. No EFI, binary drivers, machine identifiers or personal data are distributed.
 
-Run the synthetic tests with `bash tests/run.sh`. On macOS, the suite also samples live system counters without asking apps to quit.
+Run the synthetic tests with `bash tests/run.sh`. On macOS, the suite also samples live system counters without asking apps to quit. Preference tests use a temporary test domain.
+
+## Keep three apps running
+
+Use `/bin/bash Lean.command` with WeChat, QQ and ChatGPT already running. Option 1 applies a lighter desktop and hides the three background windows. Option 2 only hides them. Option 3 only applies desktop preferences. Press Return to cancel at the first prompt. All later choices default to no. The three apps are excluded from quit requests, and login items are left alone.
+
+`/bin/bash Restore.command` restores the per-key preference backups, where supported. Reopening an application cannot recover unsaved work. The optional three-second simulated warning is system-wide, may trigger cache reloads and should be skipped during calls, downloads, streaming or pressure. It is off by default. It never runs during either measurement window.
+
+The 40% goal requires continuity of all three sampled main processes, all post-change estimates below the goal, normal pressure and no new swap-outs. It does not cap memory or guarantee a particular saving. `WindowsReference.ps1` can optionally write two numeric baseline values to an ignored local file. Windows and macOS estimates use different accounting methods.

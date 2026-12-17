@@ -24,6 +24,11 @@ $1~/^[0-9]+$/ && $2~/^[0-9]+$/ && $3~/^[0-9]+$/ && $4~/^[0-9]+([.][0-9]+)?$/ && 
     path=$0
     for(i=1;i<=4;i++)sub(/^[[:space:]]*[^[:space:]]+[[:space:]]+/,"",path)
     sub(/[[:space:]]+$/,"",path)
+    if(uid==me && state!=""){
+        if(path ~ /(^|\/)(WeChat|Weixin)$/) wechat=$1
+        if(path ~ /(^|\/)QQ$/) qq=$1
+        if(path ~ /(^|\/)(ChatGPT|Codex)$/) chat=$1
+    }
     k=group(path)
     if(k=="Other-largest"){
         if(uid!=me || rss+0<=bytes[k]+0)next
@@ -33,5 +38,7 @@ $1~/^[0-9]+$/ && $2~/^[0-9]+$/ && $3~/^[0-9]+$/ && $4~/^[0-9]+([.][0-9]+)?$/ && 
     }
 }
 END {
+    # PIDs live only in the private temporary directory, to detect restarts.
+    if (state!="")printf "%d %d %d\n",wechat,qq,chat > state
     for(k in counts) printf "%s\t%.2f\t%d\t%.1f\n",k,bytes[k]/1024,counts[k],cpus[k]
 }

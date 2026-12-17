@@ -13,7 +13,7 @@ function delta(i,    d) {
     return sprintf("%+.1f",d)
 }
 $1=="sample" {next}
-NF!=14 || !numeric($1) || !numeric($2) || !numeric($3) ||
+NF!=16 || !numeric($1) || !numeric($2) || !numeric($3) ||
  !numeric($14) || ($4!="NORMAL"&&$4!="WARN"&&$4!="CRITICAL"&&$4!="UNKNOWN") {bad=1;next}
 {
     if(n && ($2<last[2]||$14!=first[14]||$3!=first[3]))bad=1
@@ -31,6 +31,10 @@ END {
     if(!n||bad){print "没有可比较的完整采样，结果作废。" > "/dev/stderr";exit 3}
     printf "\n共 %d 次，跨度 %.0f 秒，物理内存 %.1f GiB，每页 %.0f 字节\n",n,last[2]-first[2],last[3]/1024,last[14]
     printf "压力采样次数    正常 %d    警告 %d    严重 %d    未知 %d\n",levels["NORMAL"],levels["WARN"],levels["CRITICAL"],levels["UNKNOWN"]
+    if(numeric(last[15])){
+        printf "估算使用 %.2f / %.1f GiB（%.1f%%）。请与活动监视器核对。\n",last[15]/1024,last[3]/1024,100*last[15]/last[3]
+        if(numeric(win)&&win>0)printf "Windows 参考 %.2f GiB    本次末值差 %+.2f GiB（两系统统计口径不同）\n",win/1024,(last[15]-win)/1024
+    } else print "缺少有效页计数，跳过整机占用估算。"
     if(n==1){
         printf "交换已用 %s MiB    联动 %s MiB    压缩器 %s MiB\n",fmt(last[5]),fmt(last[6]),fmt(last[7])
         printf "文件后备页 %s MiB    WindowServer RSS %s MiB\n",fmt(last[8]),fmt(last[12])
