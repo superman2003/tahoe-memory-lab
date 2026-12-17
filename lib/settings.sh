@@ -26,12 +26,13 @@ pref_write(){
 }
 store_ok(){
     [ -n "$HOME" ] && [ -d "$HOME" ] && [ ! -L "$STORE" ] || return 1
-    if [ ! -d "$STORE" ];then mkdir -p "$STORE" || return 1;fi
+    [ -d "$STORE" ] || return 1
     [ -O "$STORE" ] && [ ! -L "$STORE" ]
 }
 pref(){
     local action="$1" domain="$2" key="$3" desired="$4" label="$5"
-    local original snapshot current saved actual
+    [ "$action" = undo ] || return 1
+    local snapshot current saved actual
     snapshot="$STORE/$key"
     if [ -L "$snapshot" ];then printf '跳过异常的备份路径    %s\n' "$label";return 0;fi
     if [ "$action" = undo ] && [ ! -f "$snapshot" ];then return 0;fi
@@ -58,46 +59,20 @@ pref(){
         rm -f -- "$snapshot" || return 1
         return 0
     fi
-    if [ "$current" = "$desired" ];then printf '已经设置    %s\n' "$label";return 0;fi
-    original=$current
-    if [ -e "$snapshot" ];then
-        [ -f "$snapshot" ] || return 1
-        saved=$(cat "$snapshot") || return 1
-        if [ "$original" != "$saved" ];then
-            printf '检测到后续更改，保持不变    %s\n' "$label";return 0
-        fi
-    else
-        (set -C; printf '%s\n' "$original" >"$snapshot") 2>/dev/null || return 1
-    fi
-    if ! pref_write "$domain" "$key" "$desired" >/dev/null 2>&1;then
-        printf '系统拒绝写入，未计为成功    %s\n' "$label"
-        return 0
-    fi
-    actual=$(pref_read "$domain" "$key") || actual=unknown
-    if [ "$actual" = "$desired" ];then
-        printf '写入后复核通过    %s\n' "$label"
-    else
-        printf '未确认写入    %s\n' "$label"
-    fi
+    # Older versions wrote these preferences. Only undo remains available.
+    return 1
 }
 tuning(){
-    local action="$1" err=0
+    [ "$1" = undo ] || return 1
+    local err=0
     STORE="$HOME/Library/Application Support/TahoeMemoryLab/UserSettings-v1"
-    if [ "$action" = undo ] && [ ! -d "$STORE" ];then printf '%s\n' '没有可恢复的偏好备份。';return 0;fi
-    store_ok || { printf '%s\n' '无法安全保存原值，未改偏好。';return 1; }
-    if [ "$action" = undo ] || [ "$action" = desktop ];then
-        pref "$action" com.apple.WindowManager StandardHideWidgets 1 '普通桌面隐藏小组件' || err=1
-        pref "$action" com.apple.WindowManager StageManagerHideWidgets 1 '台前调度隐藏桌面小组件' || err=1
-        pref "$action" com.apple.universalaccess reduceTransparency 1 '减少透明度' || err=1
-        pref "$action" com.apple.universalaccess reduceMotion 1 '减弱动态效果' || err=1
-        if [ "$action" != undo ];then
-            printf '%s\n' '若系统保护了辅助功能偏好，可在“系统设置 → 辅助功能 → 显示 / 动态效果”中自行选择。'
-        fi
-    fi
-    if [ "$action" = undo ] || [ "$action" = resume ];then
-        pref "$action" NSGlobalDomain NSQuitAlwaysKeepsWindows 0 '退出应用时关闭窗口' || err=1
-    fi
-    printf '%s\n' '部分界面变化要到下次登录才可见。本工具不会重启桌面、切换登录项或注销用户。'
+    if [ ! -d "$STORE" ];then printf '%s\n' '未找到 v1.1 的旧偏好备份，没有改动。';return 0;fi
+    store_ok || return 1
+    pref undo com.apple.WindowManager StandardHideWidgets 1 '普通桌面小组件原设置' || err=1
+    pref undo com.apple.WindowManager StageManagerHideWidgets 1 '台前调度小组件原设置' || err=1
+    pref undo com.apple.universalaccess reduceTransparency 1 '透明度原设置' || err=1
+    pref undo com.apple.universalaccess reduceMotion 1 '动态效果原设置' || err=1
+    pref undo NSGlobalDomain NSQuitAlwaysKeepsWindows 0 '窗口恢复原设置' || err=1
     return "$err"
 }
 # Accept only the two integer fields produced by WindowsReference.ps1.

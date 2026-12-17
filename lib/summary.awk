@@ -51,7 +51,7 @@ END {
     if(nc)printf "WindowServer CPU 样本均值 %.1f%%（ps 口径，100%% 约一颗逻辑核心）\n",cpu/nc
     if(levels["CRITICAL"]>0 || levels["WARN"]>0){
         print "检测到内存压力。先保存工作，按应用驻留量检查浏览器、聊天应用或虚拟机。"
-        print "一次只减一项，比较压力和新增换出；避免直接结束系统进程。"
+        print "一次只减一项，比较压力和新增换出。避免直接结束系统进程。"
     } else if (levels["UNKNOWN"]){
         print "部分压力值不可用。请在活动监视器的“内存”页核对压力颜色。"
     } else if(n>1 && numeric(delta(10)) && (delta(10)+0)>0){
@@ -61,7 +61,7 @@ END {
     } else {
         print "本次未观察到压力警告。内存占用比例本身不能判断是否需要释放。"
     }
-    if(n>1&&nc>=2&&cpu/nc>=40)print "WindowServer 的 CPU 较活跃。可单独比较静态桌面、减少窗口或较低刷新率下的卡顿。"
+    if(n>1&&nc>=2&&cpu/nc>=40)print "WindowServer 的 CPU 较活跃。可单独比较暂停视频或屏幕共享前后的负载。"
     if(n>1&&numeric(first[6])&&numeric(last[6])&&last[6]-first[6]>512)
         print "联动内存在本段增长超过 512 MiB。请在等长空闲段复测；这个提示本身不能定位驱动。"
 }

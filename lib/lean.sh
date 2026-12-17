@@ -1,71 +1,74 @@
-# This script is sourced from start.command. No resident process or scheduler.
+# The memory-only path has no settings writes, application controls, timers or jobs.
+# The only optional intervention is a single finite macOS cache warning.
+pressure_read(){
+    local v
+    v=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null) || v=unknown
+    printf '%s' "$v"
+}
+say_lean(){ printf '%s\n' "$1" | tee -a "$work/summary.txt"; }
+notice_supported(){
+    local help
+    [ -x /usr/bin/memory_pressure ] || return 1
+    help=$(/usr/bin/memory_pressure -h 2>&1) || :
+    case "$help" in *-S*) ;; *) return 1;; esac
+    case "$help" in *-s*) return 0;; *) return 1;; esac
+}
+request_notice(){
+    # Let macOS handle authorisation. No file, environment value, or user text
+    # is substituted into the privileged command. Do not change -S to -l alone.
+    /usr/bin/osascript -e 'do shell script "/usr/bin/memory_pressure -S -l warn -s 3" with administrator privileges' >/dev/null
+}
+baseline_gate(){
+    awk -F '\t' '
+    $1=="sample"{next}
+    {
+        if(NF!=16 || $15 !~ /^[0-9]+([.][0-9]+)?$/ || $3 !~ /^[0-9]+$/ || $3<=0)invalid=1
+        if($4!="NORMAL")pressure=1
+        if($10 !~ /^[0-9]+$/)invalid=1
+        if(n && $10+0!=prev+0)changed=1
+        if($15+0>=0.40*$3)above=1
+        prev=$10;n++
+    }
+    END{
+        if(n<2 || invalid)print "missing"
+        else if(pressure || changed)print "busy"
+        else if(!above)print "below"
+        else print "ready"
+    }' "$1"
+}
 tune_lean(){
-    local reply app label yr state code
-    printf '\n%s\n' '轻量运行    微信、QQ、ChatGPT 保持运行，网络与登录项不变。'
-    printf '%s\n' '1  减少桌面小组件、透明度和动态效果，收起三个后台窗口（可恢复）'
-    printf '%s\n' '2  只收起后台窗口，保留当前桌面偏好'
-    printf '%s\n' '3  只改变桌面偏好，保持窗口可见'
-    printf '%s\n' '0  原样返回，不执行优化'
-    printf '选择 [0] '
-    IFS= read -r reply || return 1
-    case "$reply" in 1|2|3) ;; *) return 1;; esac
-    if [ "$reply" = 1 ] || [ "$reply" = 3 ];then
-        tuning desktop || printf '%s\n' '部分设置未能保存。'
+    local why rc
+    say_lean '只尝试一次缓存回收，不更改桌面、动画、窗口或登录项，不发出退出请求。'
+    why=$(baseline_gate "$work/A.tsv") || why=missing
+    case "$why" in
+        below) say_lean '本段所有占用估算均低于 40%，无需发送请求。';return 1;;
+        busy) say_lean '采样时有压力、压力未知或换出计数变化，跳过模拟警告。请先保存工作，暂停正在进行的高负载任务，待稳定后再试。';return 1;;
+        ready) ;;
+        *) say_lean '采样数据不足，未发送通知。请在活动监视器确认压力和占用。';return 1;;
+    esac
+    if ! notice_supported;then
+        say_lean '未确认系统支持受限的模拟模式。已停止，不使用其他内存压力命令。'
+        return 1
     fi
-    if [ "$reply" = 1 ] || [ "$reply" = 2 ];then
-        for app in com.tencent.xinWeChat com.tencent.qq com.openai.codex;do
-            case "$app" in
-                com.tencent.xinWeChat) label=微信;;
-                com.tencent.qq) label=QQ;;
-                com.openai.codex) label=ChatGPT;;
-            esac
-            state=$(apps hide "$app") || state=not-available
-            case "$state" in
-                hidden) hidden_apps="$hidden_apps $app";printf '%s 已收起，没有退出。\n' "$label";;
-                absent) printf '未找到 %s 的唯一普通窗口进程。\n' "$label";;
-                *) printf '%s 窗口保持原样。\n' "$label";;
-            esac
-        done
+    printf '%s\n' '系统可以向所有应用发送一次 3 秒的模拟内存警告。应用可自行释放缓存，不会分配大量内存。'
+    printf '%s\n' '效果可能是临时的。网页、图片或其他缓存可能重载。在通话、投屏、下载或处理重要工作时请跳过。'
+    printf '%s\n' 'macOS 将请求本机授权，只运行系统命令 /usr/bin/memory_pressure -S -l warn -s 3。'
+    if ! yes '现在尝试一次？';then
+        say_lean '已取消。未发送内存警告。';return 1
     fi
-    if yes '减少下次重新打开应用时恢复的旧窗口？不改登录项。';then
-        tuning resume || printf '%s\n' '未能保存窗口偏好。'
+    if [ "$(pressure_read)" != 1 ];then
+        say_lean '当前压力已变化或读数不可用，未发出请求。';return 1
     fi
-    if yes '逐项选择是否退出浏览器等其他应用？默认全保留。';then relieve;fi
-    printf '%s\n' '选择性缓存回收只适合暂时空闲、压力正常时。它会向整个系统发送一次短暂的模拟内存警告，可能引起标签页或图片重载。'
-    printf '%s\n' '不分配内存施压。是否清理缓存由各应用决定。正在通话、投屏、工作或下载时请跳过。'
-    if yes '尝试一次 3 秒缓存回收通知？';then
-        state=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null) || state=unknown
-        if [ "$state" != 1 ];then
-            printf '%s\n' '压力不在正常状态或读数不可用，跳过通知。'
-        elif [ ! -x /usr/bin/memory_pressure ];then
-            printf '%s\n' '系统没有可用的通知工具，已跳过。'
-        else
-            code=0
-            /usr/bin/memory_pressure -S -l warn -s 3 >/dev/null 2>&1 || code=$?
-            if [ "$code" -eq 0 ];then
-                printf '%s\n' '模拟通知已结束。只有实际复测结果用于比较。' | tee -a "$work/summary.txt"
-            else
-                printf '%s\n' '系统没有接受通知，已跳过。不会请求管理员权限。'
-            fi
-            requested_notice=yes
-        fi
+    rc=0
+    request_notice || rc=$?
+    if [ "$rc" -ne 0 ];then
+        say_lean '授权取消或命令没有正常完成。没有重复请求，不作效果判定。请检查活动监视器。'
+        return 2
     fi
-    printf '%s\n' '等待 15 秒让窗口与缓存状态稳定。不要关闭三款常驻应用。'
-    sleep 15
-    if [ "$requested_notice" = yes ];then
-        state=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null) || state=unknown
-        if [ "$state" != 1 ];then
-            printf '%s\n' '警告后未确认压力回到正常水平，停止达标判断。'
-            stable=no
-        fi
+    say_lean '一次模拟警告已结束。等待 15 秒后测 B 段，随后再测 C 段。期间保持应用和工作量相同。'
+    sleep 15 || return 2
+    if [ "$(pressure_read)" != 1 ];then
+        say_lean '未确认压力恢复正常。停止比较，请在活动监视器复核。';return 2
     fi
     return 0
-}
-show_again(){
-    local app
-    if [ -n "$hidden_apps" ] && yes '是否重新显示刚才收起的窗口？';then
-        for app in $hidden_apps;do
-            apps unhide "$app" >/dev/null || printf '%s\n' '可在程序坞点按图标恢复窗口。'
-        done
-    fi
 }
