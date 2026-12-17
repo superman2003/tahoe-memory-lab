@@ -1,0 +1,37 @@
+# Measurements, macOS metadata and diagnostics stay local.
+.DS_Store
+._*
+*.log
+*.ips
+*.diag
+*.tsv
+*.csv
+*.json
+*.txt
+Tahoe-Memory.*/
+reports/
+results/
+private/
+# Local builds, firmware and machine identity
+EFI/
+*.aml
+*.kext/
+*.efi
+*.plist
+*.app/
+*.zip
+*.dmg
+*.pkg
+*.tar*
+*.key
+*.pem
+*.p12
+*.cer
+*.mobileprovision
+.env*
+.config/
+*.secret
+node_modules/
+__pycache__/
+build/
+dist/

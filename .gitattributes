@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.command text eol=lf
+*.sh text eol=lf
+*.awk text eol=lf
+*.md text eol=lf
+*.js text eol=lf
