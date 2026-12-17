@@ -23,6 +23,6 @@ $measurements = foreach ($n in 1..3) {
 }
 $used = [long][math]::Round(($measurements | Measure-Object -Average).Average)
 $visible = [long][math]::Round($total/1024)
-[IO.File]::WriteAllText($destination,("$used $visible" + [Environment]::NewLine),[Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText($destination,("$used $visible" + [char]10),[Text.UTF8Encoding]::new($false))
 "Windows reference   {0:N2} GiB in use, {1:N2} GiB visible   {2:N1}%" -f ($used/1024),($visible/1024),(100*$used/$visible)
 "Saved in private/windows-mib. The file contains only two numbers."

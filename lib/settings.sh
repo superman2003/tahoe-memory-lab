@@ -100,3 +100,12 @@ tuning(){
     printf '%s\n' '部分界面变化要到下次登录才可见。本工具不会重启桌面、切换登录项或注销用户。'
     return "$err"
 }
+# Accept only the two integer fields produced by WindowsReference.ps1.
+# Windows copies may end with CRLF even if read on a Unix volume.
+windows_reference(){
+    [ -f "$1" ] && [ ! -L "$1" ] || return 0
+    awk 'NR==1 {sub(/\r$/, "", $0)
+          if(NF==2 && $1~/^[0-9]+$/ && $2~/^[0-9]+$/ &&
+             $1>0 && $1+0<=$2+0 && $2+0<16777216) ref=$1}
+         END { if(NR==1 && ref!="") print ref }' "$1"
+}

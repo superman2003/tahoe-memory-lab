@@ -16,6 +16,17 @@ cleanup(){
 }
 trap cleanup EXIT
 . ./lib/settings.sh
+printf '8000 32000\r\n' > "$b/input"
+[ "$(windows_reference "$b/input")" = 8000 ]
+printf '9012 32000\n' > "$b/input"
+[ "$(windows_reference "$b/input")" = 9012 ]
+printf '36000 32000\n' > "$b/input"
+[ -z "$(windows_reference "$b/input")" ]
+printf '8000 32000\n3 4\n' > "$b/input"
+[ -z "$(windows_reference "$b/input")" ]
+printf '8000 32000 private\n' > "$b/input"
+[ -z "$(windows_reference "$b/input")" ]
+printf '%s\n' 'PASS Windows CRLF, LF and invalid baseline rejection'
 if [ "$(uname -s)" != Darwin ];then
     defaults(){
         [ "$2" = "$domain" ] || return 1
@@ -28,7 +39,7 @@ if [ "$(uname -s)" != Darwin ];then
         esac
     }
 fi
-trap 'printf "FAIL preferences at line %s\\n" "$LINENO" >&2' ERR
+trap 'printf "FAIL preferences at line %s\n" "$LINENO" >&2' ERR
 printf 'Initial test preference: %s\n' "$(pref_read "$domain" TestSetting || printf unknown)"
 pref desktop "$domain" TestSetting 1 test
 printf 'Readback: %s\n' "$(pref_read "$domain" TestSetting || printf unknown)"

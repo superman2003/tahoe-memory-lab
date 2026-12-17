@@ -96,9 +96,7 @@ case "$mode" in
     focus|compare|lean) interact ;;
     undo) interact; tuning undo; exit $? ;;
 esac
-if [ -f "$HERE/private/windows-mib" ] && [ ! -L "$HERE/private/windows-mib" ];then
-    win=$(awk 'NR==1 && $1~/^[0-9]+$/ && $2~/^[0-9]+$/ && $1>0 && $1<=$2 && $2<16777216 {print $1}' "$HERE/private/windows-mib")
-fi
+win=$(windows_reference "$HERE/private/windows-mib") || win=
 work=$(mktemp -d -t TahoeMemoryLab) || fail '无法创建临时工作目录。'
 [ -d "$work" ] && [ -n "$work" ] || fail '无可用工作目录。'
 cleanup(){
