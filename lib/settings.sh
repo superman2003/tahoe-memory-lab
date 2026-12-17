@@ -17,6 +17,13 @@ pref_read(){
     esac
     printf '%s' "$out"
 }
+pref_write(){
+    case "$3" in
+        1) defaults write "$1" "$2" -bool true ;;
+        0) defaults write "$1" "$2" -bool false ;;
+        *) return 1 ;;
+    esac
+}
 store_ok(){
     [ -n "$HOME" ] && [ -d "$HOME" ] && [ ! -L "$STORE" ] || return 1
     if [ ! -d "$STORE" ];then mkdir -p "$STORE" || return 1;fi
@@ -40,7 +47,7 @@ pref(){
             if [ "$saved" = absent ];then
                 defaults delete "$domain" "$key" >/dev/null 2>&1 || :
             else
-                defaults write "$domain" "$key" -bool "$saved" >/dev/null 2>&1 || :
+                pref_write "$domain" "$key" "$saved" >/dev/null 2>&1 || :
             fi
             actual=$(pref_read "$domain" "$key") || actual=unknown
             if [ "$actual" != "$saved" ];then
@@ -62,7 +69,7 @@ pref(){
     else
         (set -C; printf '%s\n' "$original" >"$snapshot") 2>/dev/null || return 1
     fi
-    if ! defaults write "$domain" "$key" -bool "$desired" >/dev/null 2>&1;then
+    if ! pref_write "$domain" "$key" "$desired" >/dev/null 2>&1;then
         printf '系统拒绝写入，未计为成功    %s\n' "$label"
         return 0
     fi

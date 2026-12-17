@@ -23,27 +23,34 @@ if [ "$(uname -s)" != Darwin ];then
             read) if [ -f "$b/value" ];then cat "$b/value";else echo 'Key does not exist' >&2;return 1;fi ;;
             read-type) printf 'Type is boolean\n';;
             delete) rm -f "$b/value";;
-            write) printf '%s\n' "$5" >"$b/value";;
+            write) case "$5" in true) echo 1;;false) echo 0;;*) return 1;;esac >"$b/value";;
             *) return 1;;
         esac
     }
 fi
-pref desktop "$domain" TestSetting 1 test >/dev/null
+trap 'printf "FAIL preferences at line %s\\n" "$LINENO" >&2' ERR
+printf 'Initial test preference: %s\n' "$(pref_read "$domain" TestSetting || printf unknown)"
+pref desktop "$domain" TestSetting 1 test
+printf 'Readback: %s\n' "$(pref_read "$domain" TestSetting || printf unknown)"
+if [ "$(uname -s)" = Darwin ];then
+    defaults read-type "$domain" TestSetting || :
+    defaults read "$domain" TestSetting || :
+fi
 [ "$(pref_read "$domain" TestSetting)" = 1 ]
 [ "$(cat "$STORE/TestSetting")" = absent ]
-pref desktop "$domain" TestSetting 1 test >/dev/null
+pref desktop "$domain" TestSetting 1 test
 [ "$(cat "$STORE/TestSetting")" = absent ]
-pref undo "$domain" TestSetting 1 test >/dev/null
+pref undo "$domain" TestSetting 1 test
 [ "$(pref_read "$domain" TestSetting)" = absent ]
-defaults write "$domain" TestSetting -bool 0
-pref desktop "$domain" TestSetting 1 test >/dev/null
+pref_write "$domain" TestSetting 0
+pref desktop "$domain" TestSetting 1 test
 [ "$(pref_read "$domain" TestSetting)" = 1 ]
-pref undo "$domain" TestSetting 1 test >/dev/null
+pref undo "$domain" TestSetting 1 test
 [ "$(pref_read "$domain" TestSetting)" = 0 ]
 defaults delete "$domain" TestSetting
-pref desktop "$domain" TestSetting 1 test >/dev/null
-defaults write "$domain" TestSetting -bool 0
-pref undo "$domain" TestSetting 1 test >/dev/null
+pref desktop "$domain" TestSetting 1 test
+pref_write "$domain" TestSetting 0
+pref undo "$domain" TestSetting 1 test
 [ "$(pref_read "$domain" TestSetting)" = 0 ]
 printf '%s\n' 'PASS preference apply, repeated apply, restore and user override'
 awk -v me=501 -v state="$b/state.pid" -f lib/processes.awk >"$b/output" <<'DATA'
